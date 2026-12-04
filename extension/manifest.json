@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Replay Check v3 for CodeHS",
+  "version": "3.0",
+  "description": "Adds a Replay Check button to CodeHS Code Replay pages: keystroke and run statistics for the selected student, with drip-typing and copy signs.",
+  "content_scripts": [
+    {
+      "matches": ["https://codehs.com/*"],
+      "js": ["replay_check.js", "button.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "icons": {"128": "icon128.png"}
+}
