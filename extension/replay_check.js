@@ -43,6 +43,13 @@ window.__replayCheckRun = () => {
 #${PID} td.flags{white-space:normal;min-width:240px;color:#7a1d15}
 #${PID} a.rp{color:${NAVY};text-decoration:none}#${PID} a.rp:hover{text-decoration:underline}
 #${PID}.min .ctl,#${PID}.min .body,#${PID}.min .prog{display:none}
+#${PID} .colpick{display:none;flex-wrap:wrap;gap:4px 14px;padding:8px 10px;border-bottom:1px solid #e3e7ee;background:#fff;max-height:30vh;overflow:auto}
+#${PID} .colpick.open{display:flex}
+#${PID} .colpick .grpbox{min-width:150px}
+#${PID} .colpick .grpbox b{display:block;font-size:10px;text-transform:uppercase;letter-spacing:.04em;color:#6b7686;margin-bottom:2px}
+#${PID} .colpick label{display:block;white-space:nowrap}
+#${PID} .colpick .presets{flex-basis:100%;display:flex;gap:8px;margin-top:4px}
+#${PID} td.late{background:#e6dcff}
 `;
   const panel = h('div', { id: PID });
   panel.append(h('style', { textContent: css }));
@@ -64,15 +71,16 @@ window.__replayCheckRun = () => {
   // ---------- UI shell ----------
   const btnMin = h('button', { textContent: '–', title: 'Minimize' });
   const btnClose = h('button', { textContent: '×', title: 'Close' });
-  const bar = h('div', { className: 'bar' }, [h('b', { textContent: 'Replay Check v3' }), h('span', { textContent: '· ' + studentName }), h('span', { className: 'sp' }), btnMin, btnClose]);
+  const bar = h('div', { className: 'bar' }, [h('b', { textContent: 'Replay Check v3.1' }), h('span', { textContent: '· ' + studentName }), h('span', { className: 'sp' }), btnMin, btnClose]);
   const units = h('input', { type: 'text', placeholder: 'Units e.g. 5-10', value: store.get('units', '') });
   const runsBox = h('input', { type: 'checkbox', checked: store.get('runs', true) });
   const onlyFlag = h('input', { type: 'checkbox', checked: false });
-  const allCols = h('input', { type: 'checkbox', checked: store.get('allCols', false) });
+  const btnCols = h('button', { className: 'sec', textContent: 'Columns \u25BE', title: 'Choose which columns to show' });
   const btnScan = h('button', { className: 'go', textContent: 'Scan' });
-  const btnCopy = h('button', { className: 'sec', textContent: 'Copy TSV', disabled: true });
+  const btnCopy = h('button', { className: 'sec', textContent: 'Copy for Sheets', disabled: true, title: 'Copies the visible columns. Click a cell in Google Sheets and press Ctrl+V; each value lands in its own cell.' });
+  const btnCsv = h('button', { className: 'sec', textContent: 'Download CSV', disabled: true, title: 'Saves the visible columns as a .csv file you can import into Google Sheets or Excel.' });
   const lab = (el, t, tip) => h('label', { title: tip || '' }, [el, ' ' + t]);
-  const ctl = h('div', { className: 'ctl' }, [h('span', { textContent: 'Units' }), units, lab(runsBox, 'count runs', 'Reads Code History for each assignment. Slower, but needed for run-based signs.'), btnScan, h('span', { style: 'width:12px' }), lab(onlyFlag, 'flagged only'), lab(allCols, 'all columns'), btnCopy]);
+  const ctl = h('div', { className: 'ctl' }, [h('span', { textContent: 'Units' }), units, lab(runsBox, 'count runs', 'Reads Code History for each assignment. Slower, but needed for run-based signs.'), btnScan, h('span', { style: 'width:12px' }), lab(onlyFlag, 'flagged only'), btnCols, btnCopy, btnCsv]);
   const prog = h('div', { className: 'prog' }, [h('i')]);
   const status = h('div', { className: 'status', textContent: 'Pick a unit range (or leave blank for all) and press Scan.' });
   const cards = h('div', { className: 'cards' });
@@ -134,6 +142,8 @@ window.__replayCheckRun = () => {
       stChars: best ? best.chars : 0, stMin: +stMin.toFixed(1), stPct: chars && best ? Math.round(100 * best.chars / chars) : 0,
       stBsPer100: best ? per100(best.bs, best.chars) : null, stRevPer100: best ? per100(best.rev, best.chars) : null,
       stCpm: best ? Math.round(best.chars / stMin) : null, stStart: best ? best.start : null, stEnd: best ? best.end : null,
+      stWhen: best ? new Date(best.start).toLocaleString([], { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '',
+      stLate: best ? (h => h >= 22 || h < 5)(new Date(best.start).getHours()) : false,
       fix
     };
   }
@@ -193,6 +203,7 @@ window.__replayCheckRun = () => {
     ['charsPerRun', 'Chars / run', 'Runs', 1, { rate: 1, log: 1, floor: 0.35 }, 'Characters typed per run. High = wrote a lot without testing.', 0],
     ['stChars', 'Chars', 'Longest stint', 0, {}, 'Most characters typed in one unbroken stretch (no gap over 90 s).', 1],
     ['stPct', '% of all', 'Longest stint', 1, { rate: 1, floor: 10 }, 'Share of all typing done in that one stretch.', 0],
+    ['stWhen', 'Started', 'Longest stint', null, null, 'When the longest stretch began. Purple = started between 10 PM and 5 AM.', 1],
     ['stMin', 'Min', 'Longest stint', 0, {}, 'Length of the stretch in minutes.', 1],
     ['stRuns', 'Runs', 'Longest stint', -1, { floor: 1 }, 'Runs during that stretch.', 1],
     ['stBsPer100', 'BS /100', 'Longest stint', -1, { rate: 1, floor: 2 }, 'Backspaces per 100 characters inside that stretch.', 1],
@@ -264,7 +275,8 @@ window.__replayCheckRun = () => {
     if (r.copy >= 3 && C[0][1]) hard.push('copied-from-another-screen signs ' + r.copy + '/4');
     if (r.extPastes) hard.push(r.extPastes + ' outside paste');
     if (others.length >= 3 && r.chars > 400 && r.chars > 3 * maxPrevChars) hard.push('size ' + (r.chars / Math.max(maxPrevChars, 1)).toFixed(1) + '× largest other');
-    r.flags = hard.concat(reds.length ? ['unusual: ' + reds.join(', ')] : []).join('; ');
+    const notes = r.stLate && r.stChars >= 300 ? ['late-night stint (' + r.stWhen + ')'] : [];
+    r.flags = hard.concat(reds.length ? ['unusual: ' + reds.join(', ')] : [], notes).join('; ');
     r.hot = hard.length > 0 || reds.length >= 2;
   }
 
@@ -278,7 +290,24 @@ window.__replayCheckRun = () => {
     return s;
   }
 
-  const visCols = () => COLS.filter(c => allCols.checked || c[6]);
+  const defaultHidden = COLS.filter(c => !c[6]).map(c => c[0]);
+  let hidden = new Set(store.get('hiddenCols', defaultHidden));
+  const visCols = () => COLS.filter(c => c[0] === 'name' || !hidden.has(c[0]));
+  const colPick = h('div', { className: 'colpick' });
+  function buildPicker() {
+    const groups = [];
+    COLS.forEach(c => { if (c[0] === 'name') return; let g = groups.find(x => x.name === c[2]); if (!g) groups.push(g = { name: c[2], cols: [] }); g.cols.push(c); });
+    const boxes = groups.map(g => h('div', { className: 'grpbox' }, [h('b', { textContent: g.name })].concat(g.cols.map(c => {
+      const cb = h('input', { type: 'checkbox', checked: !hidden.has(c[0]) });
+      cb.onchange = () => { cb.checked ? hidden.delete(c[0]) : hidden.add(c[0]); store.set('hiddenCols', [...hidden]); rows.length && renderTable(); };
+      return h('label', { title: c[5] }, [cb, ' ' + c[1]]);
+    }))));
+    const preset = (t, fn) => { const b = h('button', { className: 'sec', textContent: t }); b.onclick = () => { hidden = new Set(fn()); store.set('hiddenCols', [...hidden]); buildPicker(); rows.length && renderTable(); }; return b; };
+    colPick.replaceChildren(...boxes, h('div', { className: 'presets' }, [preset('Key columns', () => defaultHidden), preset('Show all', () => []), preset('Hide all', () => COLS.filter(c => c[0] !== 'name').map(c => c[0]))]));
+  }
+  buildPicker();
+  ctl.after(colPick);
+  btnCols.onclick = () => colPick.classList.toggle('open');
   const shade = (bad, z) => { const t = Math.min(1, (Math.abs(z) - Z_CUT) / 6); return bad ? `rgba(229,83,70,${0.28 + 0.5 * t})` : `rgba(240,190,40,${0.22 + 0.35 * t})`; };
   const scoreStyle = n => n >= 3 ? 'background:#d9473c;color:#fff' : n === 2 ? 'background:#f2a29a;color:#5a0d07' : n === 1 ? 'background:#f6e3e1;color:#7a1d15' : 'color:#9aa3b2';
 
@@ -306,7 +335,7 @@ window.__replayCheckRun = () => {
   function renderTable() {
     const cols = visCols();
     let list = onlyFlag.checked ? rows.filter(r => r.hot) : [...rows];
-    if (sortKey) list.sort((a, b) => { const x = a[sortKey], y = b[sortKey]; if (x === y) return 0; if (x == null || x === '') return 1; if (y == null || y === '') return -1; return (x > y ? 1 : -1) * sortDir; });
+    if (sortKey) list.sort((a, b) => { const k = sortKey === 'stWhen' ? 'stStart' : sortKey; const x = a[k], y = b[k]; if (x === y) return 0; if (x == null || x === '') return 1; if (y == null || y === '') return -1; return (x > y ? 1 : -1) * sortDir; });
     const avg = summaryRow('Average', mean), mdn = summaryRow('Median', med);
     const tbl = h('table'); const thead = h('thead');
     // group header
@@ -326,6 +355,7 @@ window.__replayCheckRun = () => {
         if (key === 'name') td.append(h('a', { className: 'rp', href: r.url, target: '_blank', textContent: r.name }));
         else if (key === 'drip' || key === 'copy') { const L = key === 'drip' ? r.dripSigns : r.copySigns; td.append(h('span', { className: 'score', style: scoreStyle(r[key]), textContent: r[key] + '/4' })); td.title = L.map(x => (x[1] ? '● ' : '○ ') + x[0] + (x[1] ? ': ' + x[2] : '')).join('\n'); }
         else td.textContent = r[key] ?? '';
+        if (key === 'stWhen' && r.stLate) { td.classList.add('late'); td.title = 'Longest stint started between 10 PM and 5 AM.'; }
         if (info) { td.style.background = shade(info.bad, info.z); td.title = info.tip; }
         tr.append(td);
       });
@@ -335,21 +365,40 @@ window.__replayCheckRun = () => {
     tableBox.replaceChildren(tbl);
   }
 
-  function render() { rows.forEach(judge); renderCards(); renderTable(); btnCopy.disabled = !rows.length; window.__kkRows = rows; }
+  function render() { rows.forEach(judge); renderCards(); renderTable(); btnCopy.disabled = btnCsv.disabled = !rows.length; window.__kkRows = rows; }
   onlyFlag.onchange = () => rows.length && renderTable();
-  allCols.onchange = () => { store.set('allCols', allCols.checked); rows.length && renderTable(); };
   runsBox.onchange = () => store.set('runs', runsBox.checked);
 
-  btnCopy.onclick = async () => {
-    const cols = COLS.map(c => c[0]);
-    const head = ['Student'].concat(COLS.map(c => (c[2] === 'Longest stint' ? 'Stint ' : '') + c[1])).join('\t');
-    const line = r => [studentName].concat(cols.map(c => r[c] ?? '')).join('\t');
+  // ---------- export (visible columns only) ----------
+  function exportGrid() {
+    const cols = visCols();
+    const head = ['Student'].concat(cols.map(c => (c[2] === 'Longest stint' ? 'Stint ' : '') + c[1]));
     const avg = summaryRow('Average', mean), mdn = summaryRow('Median', med);
-    const body = [line(avg), line(mdn)].concat(rows.map(line));
-    const fixes = rows.flatMap(r => r.fix.map((v, i) => [studentName, r.name, i + 1, v].join('\t')));
-    const txt = head + '\n' + body.join('\n') + '\n\nStudent\tAssignment\tTypo #\tFix latency ms\n' + fixes.join('\n');
-    try { await navigator.clipboard.writeText(txt); status.textContent = 'Copied: average and median rows, every assignment, then raw typo-fix times.'; }
-    catch { const ta = h('textarea', { value: txt, style: 'width:100%;height:120px' }); tableBox.prepend(ta); ta.select(); status.textContent = 'Clipboard blocked: text selected, press Ctrl+C.'; }
+    const line = r => [studentName].concat(cols.map(c => { const v = r[c[0]]; return v == null ? '' : (c[0] === 'drip' || c[0] === 'copy') && r !== avg && r !== mdn ? v + '/4' : String(v); }));
+    return [head, line(avg), line(mdn)].concat(rows.map(line));
+  }
+  const esc = v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const csvCell = v => { v = String(v); const formula = /^[=+\-@]/.test(v) && isNaN(v); return formula || /[",\n\r]/.test(v) ? '"' + (formula ? "'" : '') + v.replace(/"/g, '""') + '"' : v; };
+
+  btnCopy.onclick = async () => {
+    const grid = exportGrid();
+    const tsv = grid.map(r => r.map(v => String(v).replace(/[\t\n\r]+/g, ' ')).join('\t')).join('\n');
+    const html = '<table>' + grid.map((r, i) => '<tr>' + r.map(v => (i ? '<td>' : '<th>') + esc(v) + (i ? '</td>' : '</th>')).join('') + '</tr>').join('') + '</table>';
+    try {
+      if (window.ClipboardItem) await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([tsv], { type: 'text/plain' }) })]);
+      else await navigator.clipboard.writeText(tsv);
+      status.textContent = 'Copied ' + rows.length + ' assignments (plus average and median) with the visible columns. Click a cell in Google Sheets and press Ctrl+V.';
+    } catch {
+      const ta = h('textarea', { value: tsv, style: 'width:100%;height:120px' }); tableBox.prepend(ta); ta.select();
+      status.textContent = 'Clipboard blocked: the text is selected below, press Ctrl+C, then paste into Google Sheets.';
+    }
+  };
+
+  btnCsv.onclick = () => {
+    const csv = exportGrid().map(r => r.map(csvCell).join(',')).join('\r\n');
+    const a = h('a', { href: URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' })), download: 'ReplayCheck_' + studentName.replace(/[^A-Za-z0-9]+/g, '_') + '_' + new Date().toISOString().slice(0, 10) + '.csv' });
+    document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    status.textContent = 'Saved a CSV of the visible columns. In Google Sheets: File > Import > Upload.';
   };
 
   btnScan.onclick = async () => {
