@@ -1,4 +1,4 @@
-# Replay Check v3.1 for CodeHS
+# Replay Check v3.2 for CodeHS
 
 Replay Check reads the keystroke logs behind CodeHS **Academic Integrity > Code Replay** and the run history in **Code History**. It puts every coding assignment for one student into a single table and compares each assignment with that student's own other work. It looks for two patterns:
 
@@ -20,7 +20,7 @@ District-managed Chrome sometimes blocks Developer mode. If it does, use Option 
 
 **Option B: Bookmark.** This works anywhere.
 1. Open `Replay_Check_v3_installer.html` in Chrome.
-2. Show the bookmarks bar (Ctrl+Shift+B) and drag the **Replay Check v3.1** button onto it.
+2. Show the bookmarks bar (Ctrl+Shift+B) and drag the **Replay Check v3.2** button onto it.
 3. Already have an older bookmark? Right-click it, choose **Edit**, and paste the address from the box on the installer page.
 
 ## Use
@@ -32,7 +32,7 @@ District-managed Chrome sometimes blocks Developer mode. If it does, use Option 
    - **Pinned rows:** the student's average and median for every column stay visible while you scroll.
    - **Table:** red means unusual in the suspicious direction for this student, yellow means unusual the other way, and darker means further out. Hover over a cell for the student's typical value. Click a header to sort. Click an assignment name to open its replay in a new tab.
 4. Use **flagged only** to hide ordinary rows. Use **Columns** to tick the columns you want to see; your choice is remembered next time. **Key columns**, **Show all** and **Hide all** are shortcuts.
-5. Check **Started** under Longest stint. It shows when the biggest stretch of typing began, and it turns purple when that was between 10 PM and 5 AM. A late-night stint of 300+ characters is also noted in Flags (a note, not a sign).
+5. Check **Started** under Longest stint. It shows the day and time the biggest stretch of typing began, and it turns purple when that was off-hours. Click **Flag times** to set your school day (start, end and school days) and to add your own watch windows, such as 10 PM to 5 AM or weekends. A window can cross midnight. An off-hours stint of 300+ characters is also noted in Flags, with the reason (a note, not a sign). Your times are saved in your browser only.
 6. **Copy for Sheets** copies the visible columns, with the student's average and median on top. Click a cell in Google Sheets and press Ctrl+V; each value lands in its own cell. **Download CSV** saves the same columns as a .csv file (Google Sheets: File > Import > Upload).
 7. Drag the blue title bar to move the panel. Use **–** to minimize it.
 
@@ -67,7 +67,7 @@ A row turns red when it has 2 or more drip signs, 3 or more copy signs (includin
 | Runs | Times the program was run (from Code History) |
 | Chars / run | Characters typed per run |
 | Longest stint: Chars, % of all, Min | The biggest unbroken stretch of typing (no gap over 90 s) |
-| Longest stint: Started | Date and time that stretch began; purple = 10 PM to 5 AM |
+| Longest stint: Started | Day, date and time that stretch began; purple = off-hours, as set under Flag times |
 | Longest stint: Runs | Runs during that stretch (run times are recorded to the minute) |
 | Longest stint: BS /100, Revisits /100 | Backspaces, and edits to earlier lines, per 100 characters inside the stretch |
 | BS /100, Typos /100, Revisits /100, Pauses /100 | The same measures for the whole assignment; pauses are 5–60 s gaps |

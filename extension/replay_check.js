@@ -50,6 +50,12 @@ window.__replayCheckRun = () => {
 #${PID} .colpick label{display:block;white-space:nowrap}
 #${PID} .colpick .presets{flex-basis:100%;display:flex;gap:8px;margin-top:4px}
 #${PID} td.late{background:#e6dcff}
+#${PID} .timepick{display:none;flex-direction:column;gap:6px;padding:8px 10px;border-bottom:1px solid #e3e7ee;background:#fff}
+#${PID} .timepick.open{display:flex}
+#${PID} .timepick .row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+#${PID} .timepick input[type=time]{padding:2px 4px;border:1px solid #b9c2d0;border-radius:4px}
+#${PID} .timepick input.lbl{width:110px;padding:2px 6px;border:1px solid #b9c2d0;border-radius:4px}
+#${PID} .timepick .hint{color:#666}
 `;
   const panel = h('div', { id: PID });
   panel.append(h('style', { textContent: css }));
@@ -71,16 +77,17 @@ window.__replayCheckRun = () => {
   // ---------- UI shell ----------
   const btnMin = h('button', { textContent: '–', title: 'Minimize' });
   const btnClose = h('button', { textContent: '×', title: 'Close' });
-  const bar = h('div', { className: 'bar' }, [h('b', { textContent: 'Replay Check v3.1' }), h('span', { textContent: '· ' + studentName }), h('span', { className: 'sp' }), btnMin, btnClose]);
+  const bar = h('div', { className: 'bar' }, [h('b', { textContent: 'Replay Check v3.2' }), h('span', { textContent: '· ' + studentName }), h('span', { className: 'sp' }), btnMin, btnClose]);
   const units = h('input', { type: 'text', placeholder: 'Units e.g. 5-10', value: store.get('units', '') });
   const runsBox = h('input', { type: 'checkbox', checked: store.get('runs', true) });
   const onlyFlag = h('input', { type: 'checkbox', checked: false });
   const btnCols = h('button', { className: 'sec', textContent: 'Columns \u25BE', title: 'Choose which columns to show' });
+  const btnTimes = h('button', { className: 'sec', textContent: 'Flag times \u25BE', title: 'Set your school day and any extra time windows. A longest stint that starts outside school hours or inside a window turns purple.' });
   const btnScan = h('button', { className: 'go', textContent: 'Scan' });
   const btnCopy = h('button', { className: 'sec', textContent: 'Copy for Sheets', disabled: true, title: 'Copies the visible columns. Click a cell in Google Sheets and press Ctrl+V; each value lands in its own cell.' });
   const btnCsv = h('button', { className: 'sec', textContent: 'Download CSV', disabled: true, title: 'Saves the visible columns as a .csv file you can import into Google Sheets or Excel.' });
   const lab = (el, t, tip) => h('label', { title: tip || '' }, [el, ' ' + t]);
-  const ctl = h('div', { className: 'ctl' }, [h('span', { textContent: 'Units' }), units, lab(runsBox, 'count runs', 'Reads Code History for each assignment. Slower, but needed for run-based signs.'), btnScan, h('span', { style: 'width:12px' }), lab(onlyFlag, 'flagged only'), btnCols, btnCopy, btnCsv]);
+  const ctl = h('div', { className: 'ctl' }, [h('span', { textContent: 'Units' }), units, lab(runsBox, 'count runs', 'Reads Code History for each assignment. Slower, but needed for run-based signs.'), btnScan, h('span', { style: 'width:12px' }), lab(onlyFlag, 'flagged only'), btnCols, btnTimes, btnCopy, btnCsv]);
   const prog = h('div', { className: 'prog' }, [h('i')]);
   const status = h('div', { className: 'status', textContent: 'Pick a unit range (or leave blank for all) and press Scan.' });
   const cards = h('div', { className: 'cards' });
@@ -91,6 +98,45 @@ window.__replayCheckRun = () => {
   btnClose.onclick = () => panel.remove();
   btnMin.onclick = () => panel.classList.toggle('min');
   (() => { let sx, sy, ox, oy, drag = false; bar.addEventListener('mousedown', e => { if (e.target.tagName === 'BUTTON') return; drag = true; sx = e.clientX; sy = e.clientY; const r = panel.getBoundingClientRect(); ox = r.left; oy = r.top; e.preventDefault(); }); document.addEventListener('mousemove', e => { if (!drag) return; panel.style.left = (ox + e.clientX - sx) + 'px'; panel.style.top = Math.max(0, oy + e.clientY - sy) + 'px'; panel.style.right = 'auto'; }); document.addEventListener('mouseup', () => drag = false); })();
+
+  // ---------- flag times (settings only; saved in this browser) ----------
+  const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const T_DEFAULT = { school: { on: true, start: '08:00', end: '15:30', days: [1, 2, 3, 4, 5] }, windows: [{ label: 'Late night', start: '22:00', end: '05:00', days: [0, 1, 2, 3, 4, 5, 6] }] };
+  let T = store.get('flagTimes', null) || JSON.parse(JSON.stringify(T_DEFAULT));
+  const mins = t => { const [a, b] = String(t || '0:0').split(':').map(Number); return a * 60 + (b || 0); };
+  const inRange = (m, a, b) => a <= b ? (m >= a && m < b) : (m >= a || m < b); // b < a crosses midnight
+  const fmtT = t => { const m = mins(t), hh = Math.floor(m / 60) % 24, mm = m % 60; return ((hh + 11) % 12 + 1) + ':' + String(mm).padStart(2, '0') + (hh < 12 ? ' AM' : ' PM'); };
+  function offHours(ts) {
+    if (ts == null) return null;
+    const d = new Date(ts), m = d.getHours() * 60 + d.getMinutes(), day = d.getDay(), why = [];
+    const sc = T.school;
+    if (sc && sc.on) {
+      if (!sc.days.includes(day)) why.push('not a school day (' + DAYS[day] + ')');
+      else if (!inRange(m, mins(sc.start), mins(sc.end))) why.push('outside school hours (' + fmtT(sc.start) + '–' + fmtT(sc.end) + ')');
+    }
+    (T.windows || []).forEach(w => { if (w.days.includes(day) && inRange(m, mins(w.start), mins(w.end))) why.push((w.label || 'window') + ' (' + fmtT(w.start) + '–' + fmtT(w.end) + ')'); });
+    return why.length ? why : null;
+  }
+  const timePick = h('div', { className: 'timepick' });
+  function buildTimes() {
+    const save = () => { store.set('flagTimes', T); rows.length && render(); };
+    const dayBoxes = (obj) => h('span', {}, DAYS.map((d, i) => { const cb = h('input', { type: 'checkbox', checked: obj.days.includes(i) }); cb.onchange = () => { obj.days = cb.checked ? [...new Set(obj.days.concat(i))].sort() : obj.days.filter(x => x !== i); save(); }; return h('label', {}, [cb, d + ' ']); }));
+    const timeIn = (obj, k) => { const t = h('input', { type: 'time', value: obj[k] }); t.onchange = () => { if (t.value) { obj[k] = t.value; save(); } }; return t; };
+    const sc = T.school; const scOn = h('input', { type: 'checkbox', checked: sc.on }); scOn.onchange = () => { sc.on = scOn.checked; save(); };
+    const kids = [h('div', { className: 'row' }, [h('b', { textContent: 'School day' }), h('label', {}, [scOn, ' flag stints outside it']), 'from', timeIn(sc, 'start'), 'to', timeIn(sc, 'end'), 'on', dayBoxes(sc)])];
+    (T.windows || []).forEach((w, idx) => {
+      const lbl = h('input', { className: 'lbl', type: 'text', value: w.label || '', placeholder: 'Label' }); lbl.onchange = () => { w.label = lbl.value.trim(); save(); };
+      const del = h('button', { className: 'sec', textContent: 'Remove' }); del.onclick = () => { T.windows.splice(idx, 1); save(); buildTimes(); };
+      kids.push(h('div', { className: 'row' }, [h('b', { textContent: 'Watch' }), lbl, 'from', timeIn(w, 'start'), 'to', timeIn(w, 'end'), 'on', dayBoxes(w), del]));
+    });
+    const add = h('button', { className: 'sec', textContent: '+ Add window' }); add.onclick = () => { T.windows.push({ label: '', start: '18:00', end: '22:00', days: [0, 1, 2, 3, 4, 5, 6] }); save(); buildTimes(); };
+    const reset = h('button', { className: 'sec', textContent: 'Reset' }); reset.onclick = () => { T = JSON.parse(JSON.stringify(T_DEFAULT)); save(); buildTimes(); };
+    kids.push(h('div', { className: 'row' }, [add, reset, h('span', { className: 'hint', textContent: 'A window can cross midnight (e.g. 10:00 PM to 5:00 AM). Purple = the longest stint started off-hours. Saved in this browser only.' })]));
+    timePick.replaceChildren(...kids);
+  }
+  buildTimes();
+  ctl.after(timePick);
+  btnTimes.onclick = () => timePick.classList.toggle('open');
 
   // ---------- data ----------
   function extract(html) {
@@ -142,8 +188,7 @@ window.__replayCheckRun = () => {
       stChars: best ? best.chars : 0, stMin: +stMin.toFixed(1), stPct: chars && best ? Math.round(100 * best.chars / chars) : 0,
       stBsPer100: best ? per100(best.bs, best.chars) : null, stRevPer100: best ? per100(best.rev, best.chars) : null,
       stCpm: best ? Math.round(best.chars / stMin) : null, stStart: best ? best.start : null, stEnd: best ? best.end : null,
-      stWhen: best ? new Date(best.start).toLocaleString([], { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '',
-      stLate: best ? (h => h >= 22 || h < 5)(new Date(best.start).getHours()) : false,
+      stWhen: best ? new Date(best.start).toLocaleString([], { weekday: 'short', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '',
       fix
     };
   }
@@ -203,7 +248,7 @@ window.__replayCheckRun = () => {
     ['charsPerRun', 'Chars / run', 'Runs', 1, { rate: 1, log: 1, floor: 0.35 }, 'Characters typed per run. High = wrote a lot without testing.', 0],
     ['stChars', 'Chars', 'Longest stint', 0, {}, 'Most characters typed in one unbroken stretch (no gap over 90 s).', 1],
     ['stPct', '% of all', 'Longest stint', 1, { rate: 1, floor: 10 }, 'Share of all typing done in that one stretch.', 0],
-    ['stWhen', 'Started', 'Longest stint', null, null, 'When the longest stretch began. Purple = started between 10 PM and 5 AM.', 1],
+    ['stWhen', 'Started', 'Longest stint', null, null, 'When the longest stretch began. Purple = started off-hours (set under Flag times).', 1],
     ['stMin', 'Min', 'Longest stint', 0, {}, 'Length of the stretch in minutes.', 1],
     ['stRuns', 'Runs', 'Longest stint', -1, { floor: 1 }, 'Runs during that stretch.', 1],
     ['stBsPer100', 'BS /100', 'Longest stint', -1, { rate: 1, floor: 2 }, 'Backspaces per 100 characters inside that stretch.', 1],
@@ -275,7 +320,8 @@ window.__replayCheckRun = () => {
     if (r.copy >= 3 && C[0][1]) hard.push('copied-from-another-screen signs ' + r.copy + '/4');
     if (r.extPastes) hard.push(r.extPastes + ' outside paste');
     if (others.length >= 3 && r.chars > 400 && r.chars > 3 * maxPrevChars) hard.push('size ' + (r.chars / Math.max(maxPrevChars, 1)).toFixed(1) + '× largest other');
-    const notes = r.stLate && r.stChars >= 300 ? ['late-night stint (' + r.stWhen + ')'] : [];
+    r.offWhy = offHours(r.stStart); r.stLate = !!r.offWhy;
+    const notes = r.stLate && r.stChars >= 300 ? ['off-hours stint (' + r.stWhen + ': ' + r.offWhy.join(', ') + ')'] : [];
     r.flags = hard.concat(reds.length ? ['unusual: ' + reds.join(', ')] : [], notes).join('; ');
     r.hot = hard.length > 0 || reds.length >= 2;
   }
@@ -355,7 +401,7 @@ window.__replayCheckRun = () => {
         if (key === 'name') td.append(h('a', { className: 'rp', href: r.url, target: '_blank', textContent: r.name }));
         else if (key === 'drip' || key === 'copy') { const L = key === 'drip' ? r.dripSigns : r.copySigns; td.append(h('span', { className: 'score', style: scoreStyle(r[key]), textContent: r[key] + '/4' })); td.title = L.map(x => (x[1] ? '● ' : '○ ') + x[0] + (x[1] ? ': ' + x[2] : '')).join('\n'); }
         else td.textContent = r[key] ?? '';
-        if (key === 'stWhen' && r.stLate) { td.classList.add('late'); td.title = 'Longest stint started between 10 PM and 5 AM.'; }
+        if (key === 'stWhen' && r.stLate) { td.classList.add('late'); td.title = 'Off-hours: ' + r.offWhy.join('; '); }
         if (info) { td.style.background = shade(info.bad, info.z); td.title = info.tip; }
         tr.append(td);
       });
